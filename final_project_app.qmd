@@ -1,6 +1,9 @@
 ---
 title: "app.R"
-format: html
+auther: "Drew Sirabella"
+format:
+  html:
+    embed-resources: true
 editor: visual
 ---
 
@@ -213,7 +216,7 @@ server <- function(input, output, session) {
         # 1. Dull background ports (clickable!)
         addCircleMarkers(
           data = other_ports, layerId = ~paste0("PORT::", PORT_NAME),
-          radius = 3.5, color = "#607D8B", fillOpacity = 0.35, stroke = FALSE,
+          radius = 3.5, color = "#B08D57", fillOpacity = 0.35, stroke = FALSE,
           popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br>",
                           "<b>Pier Depth:</b> ", CARGODEPTH, " | <b>Rail:</b> ", COMM_RAIL,
                           "<br><i>(Click again to switch to this Port)</i>")
@@ -221,7 +224,7 @@ server <- function(input, output, session) {
         # 2. Dull background refineries (clickable!)
         addCircleMarkers(
           data = other_refs, layerId = ~paste0("REF::", Facility_Name),
-          radius = 3.5, color = "#546E7A", fillOpacity = 0.35, stroke = FALSE,
+          radius = 3.5, color = "#4E8A6E", fillOpacity = 0.35, stroke = FALSE,
           popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Commodity:</b> ", Commodity,
                           "<br><i>(Click again to open Refinery View)</i>")
         ) %>%
@@ -335,7 +338,7 @@ server <- function(input, output, session) {
       proxy %>%
         addCircleMarkers(
           data = other_ports_min, layerId = ~paste0("PORT::", PORT_NAME),
-          radius = 3, color = "#607D8B", fillOpacity = 0.25, stroke = FALSE,
+          radius = 3, color = "#B08D57", fillOpacity = 0.25, stroke = FALSE,
           popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><i>(Click again to open Port View)</i>")
         ) %>%
         addPolylines(data = routes_sf, color = ~pal(Win_Port), weight = 2, opacity = 0.5) %>%
@@ -399,13 +402,13 @@ server <- function(input, output, session) {
         # 1. Dull background ports (clickable!)
         addCircleMarkers(
           data = other_ports_v3, layerId = ~paste0("PORT::", PORT_NAME),
-          radius = 3.5, color = "#607D8B", fillOpacity = 0.3, stroke = FALSE,
+          radius = 3.5, color = "#B08D57", fillOpacity = 0.3, stroke = FALSE,
           popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><i>(Click again to open Port View)</i>")
         ) %>%
         # 2. Dull background refineries (clickable!)
         addCircleMarkers(
           data = other_refs_v3, layerId = ~paste0("REF::", Facility_Name),
-          radius = 4.5, color = "#78909C", fillOpacity = 0.45, stroke = FALSE,
+          radius = 4.5, color = "#4E8A6E", fillOpacity = 0.45, stroke = FALSE,
           popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Metal:</b> ", Commodity,
                           "<br><i>(Click again to switch to this Refinery)</i>")
         ) %>%

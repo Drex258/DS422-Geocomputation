@@ -1,14 +1,19 @@
 ---
 title: "Final Porject"
-format: html
+auther: "Drew Sirabella"
+format:
+  html:
+    embed-resources: true
 editor: visual
 ---
 
 Drew Sirabella
 
-Final Project - Find the best ports for undersea mining, based on the ports ability to handle mining vessels, the ports distances to mineral deposits, the ports distances to refiners that correlates to minerals that are near.
+Final Project - Find the best ports for undersea mining, based on the ports ability to handle mining vessels, the ports distances to mineral deposits, the ports distances to refiners that correlates to minerals that are near?
 
 # Step 1 - Library
+
+the libraries I used
 
 ```{r}
 library(sf)
@@ -27,7 +32,14 @@ library(shiny)
 library(leaflet)
 ```
 
+```{r}
+select <- dplyr::select
+
+```
+
 # Step 2 - Load in date basses (Port info, mineral info, redefine info)
+
+Loading the files into r
 
 ```{r}
 
@@ -75,11 +87,15 @@ print(records[[1]])
 
 # Step 3 - Clean up date
 
+checking the files for names
+
 ```{r}
 names(noaa_df)
 names(refineries_df)
 names(wpi_df)
 ```
+
+cleaning the names for uniformity
 
 ```{r}
 
@@ -137,6 +153,8 @@ wpi_sf <- st_as_sf(wpi_clean, coords = c("LONGITUDE", "LATITUDE"), crs = 4326)
 
 ```
 
+checking data for unique names
+
 ```{r}
 # Inspect unique values in Feature Type and Commodity so we filter accurately
 unique(refineries_df$`Feature Type`)
@@ -144,6 +162,8 @@ unique(refineries_df$`Level 2 (Commodity)`)
 unique(refineries_df$`Facility Status`)
 
 ```
+
+filtering out unnecessary data
 
 ```{r}
 
@@ -182,6 +202,8 @@ refineries_sf <- ref_geocoded %>%
 
 ```
 
+checking port values and filtering ports that are too shallow
+
 ```{r}
 # Check port depth and crane values for U.S. ports
 wpi_us <- wpi_df %>% filter(COUNTRY == "US")
@@ -217,6 +239,8 @@ nrow(wpi_qualified)
 wpi_sf <- st_as_sf(wpi_qualified, coords = c("LONGITUDE", "LATITUDE"), crs = 4326)
 
 ```
+
+calculated distance from viable ports useful refineries
 
 ```{r}
 # 1. Calculate distance matrix (in plain numeric km) from every U.S. port to every U.S. refinery
@@ -307,6 +331,8 @@ names(cobalt_global_df)
 head(cobalt_global_df)
 
 ```
+
+clean data for globe cobalt and fixing broken or incomplete data
 
 ```{r}
 
@@ -505,22 +531,36 @@ table(copper_global_res$Best_Port, copper_global_res$Country)
 
 # Step 4 - Create maps form ports to mineral deposits
 
+and
+
 # Step 5 - Create maps form ports to refineries
 
+tool data to create a map of ports and mineral depots
+
 ```{r}
-# 1. Extract actual curved ocean shipping routes for Cobalt (with EPSG:4326 explicitly set)
+# 1. Extract actual curved ocean shipping routes for Cobalt (self-contained & error-safe)
+co_idx       <- grep("Cobalt", all_refineries_sf$Commodity, ignore.case = TRUE)
+co_land_vec  <- apply(matrix(as.numeric(st_distance(wpi_global_sf, all_refineries_sf[co_idx, ])) / 1000,
+                             nrow = nrow(wpi_global_sf)), 1, min)
+co_cost_mat  <- sweep(true_sea_km, 2, co_land_vec * 6, "+")
+co_best_idx  <- apply(co_cost_mat, 1, which.min)
+noaa_zoned$Cobalt_Port <- wpi_global_sf$PORT_NAME[co_best_idx]
+
+
 sample_idx <- seq(1, nrow(noaa_zoned), by = 5)
 route_lines_list <- lapply(sample_idx, function(i) {
-  best_port_name <- noaa_zoned$Cobalt_Port[i]
-  port_row_idx   <- which(wpi_global_sf$PORT_NAME == best_port_name)[1]
+  port_row_idx <- co_best_idx[i]
+  if (is.na(port_row_idx)) return(NULL)
   
-  # Compute shortest over-water path and explicitly assign EPSG:4326
-  sp_line <- shortestPath(tr_ocean, dep_pts[i, ], port_pts[port_row_idx, ], output = "SpatialLines")
-  st_as_sf(sp_line) %>%
-    st_set_crs(4326) %>%
-    mutate(Target_Port = best_port_name)
+  tryCatch({
+    sp_line <- shortestPath(tr_ocean, dep_pts[i, ], port_pts[port_row_idx, ], output = "SpatialLines")
+    st_as_sf(sp_line) %>%
+      st_set_crs(4326) %>%
+      mutate(Target_Port = wpi_global_sf$PORT_NAME[port_row_idx])
+  }, error = function(e) NULL)
 })
 
+route_lines_list <- Filter(Negate(is.null), route_lines_list)
 cobalt_routes_sf <- do.call(rbind, route_lines_list)
 
 # 2. Shift longitudes to 0-360 so the Pacific Ocean isn't split at the International Date Line
@@ -556,6 +596,8 @@ ggplot() +
 ```
 
 # Step 6 - Create and interactive map that shows the undersea mineral deposits, there best ports, and the refineries based on a selected mineral, port, or redefine
+
+first iteration of interactive map, basic funtions
 
 ```{r}
 
@@ -834,6 +876,8 @@ ggplot() +
 
 ```
 
+second iteration of interactive map, added map navigation via the map itself, fixed rap around bug
+
 ```{r}
 # # --- PRE-COMPUTE LAND DISTANCES FOR ALL 5 MINERALS ---
 # port_to_ref_all <- matrix(as.numeric(st_distance(wpi_global_sf, all_refineries_sf)) / 1000,
@@ -1102,6 +1146,8 @@ ggplot() +
 
 ```
 
+finall iteration of interactive map, added new functions, added all ports and refiners being viable at all times for navigation, add purity slider for minerals
+
 ```{r}
 safe_max <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
 
@@ -1130,375 +1176,421 @@ true_sea_km <- costDistance(tr_ocean, dep_pts, port_pts) / 1000
 ```
 
 ```{r}
-# --- PRE-COMPUTE LAND DISTANCES FOR ALL 5 MINERALS ---
-port_to_ref_all <- matrix(as.numeric(st_distance(wpi_global_sf, all_refineries_sf)) / 1000,
-                          nrow = nrow(wpi_global_sf), ncol = nrow(all_refineries_sf))
-
-get_min_ref_dist <- function(pattern) {
-  idx <- grep(pattern, all_refineries_sf$Commodity, ignore.case = TRUE)
-  apply(port_to_ref_all[, idx, drop = FALSE], 1, min)
-}
-
-land_dist_list <- list(
-  "Cobalt"      = get_min_ref_dist("Cobalt"),
-  "Copper"      = get_min_ref_dist("Copper"),
-  "Nickel"      = get_min_ref_dist("Nickel"),
-  "Manganese"   = get_min_ref_dist("Manganese"),
-  "Rare earths" = get_min_ref_dist("Rare earths|Scandium")
-)
-
-prep_leaflet_lines <- function(sf_lines) {
-  st_wrap_dateline(sf_lines, options = c("WRAPDATELINE=YES", "DATELINEOFFSET=180"))
-}
-
-# Helper to format clean HTML port capability details for popups & summary boxes
-format_port_specs <- function(p_row) {
-  paste0(
-    "<b>Pier Depth Code:</b> ", ifelse(is.na(p_row$CARGODEPTH), "N/A", p_row$CARGODEPTH),
-    " | <b>100t+ Crane:</b> ", ifelse(is.na(p_row$LIFT_100_), "N", p_row$LIFT_100_),
-    "<br><b>On-Dock Rail:</b> ", ifelse(is.na(p_row$COMM_RAIL), "N", p_row$COMM_RAIL),
-    " | <b>Dry Dock:</b> ", ifelse(is.na(p_row$DRYDOCK), "N/A", p_row$DRYDOCK)
-  )
-}
-
-# --- USER INTERFACE ---
-ui <- fluidPage(
-  titlePanel("Deep-Sea Mining Supply Chain Explorer: Deposits, Ports & Refineries"),
-  sidebarLayout(
-    sidebarPanel(
-      width = 3,
-      radioButtons(
-        "mode", "Choose Exploration Mode:",
-        choices = c(
-          "1. Select a Port (Range & Reach)"       = "port",
-          "2. Select a Mineral (Optimal Ports)"    = "mineral",
-          "3. Select a Refinery (Feeder Ports)"    = "refinery"
-        )
-      ),
-      helpText("Tip: Click any port or refinery on the map to view its specs—click it again to jump to its network view."),
-      hr(),
-      
-      # Mode 1 Controls
-      conditionalPanel(
-        condition = "input.mode == 'port'",
-        selectizeInput("selected_port", "Choose a Deep-Water Port:",
-                       choices = sort(unique(wpi_global_sf$PORT_NAME)), selected = "STOCKTON"),
-        sliderInput("sea_range_km", "Max Ocean Transit Range (km):",
-                    min = 500, max = 8000, value = 4000, step = 250)
-      ),
-      
-      # Mode 2 Controls (Includes Minimum Metal Grade Slider!)
-      conditionalPanel(
-        condition = "input.mode == 'mineral'",
-        selectInput("selected_mineral", "Choose Target Mineral:",
-                    choices = names(land_dist_list), selected = "Cobalt"),
-        uiOutput("grade_slider_ui"),
-        sliderInput("land_penalty", "Overland vs. Sea Cost Multiplier:",
-                    min = 1, max = 10, value = 6, step = 1)
-      ),
-      
-      # Mode 3 Controls
-      conditionalPanel(
-        condition = "input.mode == 'refinery'",
-        selectizeInput("selected_refinery", "Choose Processing Facility:",
-                       choices = sort(unique(all_refineries_sf$Facility_Name)), selected = "Cosmo Chemical, Ltd."),
-        sliderInput("top_n_ports", "Number of Nearest Ports to Highlight:",
-                    min = 1, max = 10, value = 5, step = 1)
-      ),
-      
-      hr(),
-      uiOutput("summary_box")
-    ),
-    
-    mainPanel(
-      width = 9,
-      tabsetPanel(
-        id = "main_tabs",
-        tabPanel(
-          "Interactive Map",
-          br(),
-          leafletOutput("supply_map", height = "740px")
-        ),
-        tabPanel(
-          "Supply Chain Data Table",
-          br(),
-          downloadButton("download_csv", "Download Current Results (.CSV)"),
-          br(), br(),
-          tableOutput("results_table")
-        )
-      )
-    )
-  )
-)
-# --- SERVER LOGIC ---
-server <- function(input, output, session) {
-  
-  last_clicked <- reactiveVal("")
-  current_table_data <- reactiveVal(data.frame())
-  
-  # Dynamic Grade Slider tailored to the chosen metal's units (% vs ppm)
-  output$grade_slider_ui <- renderUI({
-    req(input$selected_mineral)
-    if (input$selected_mineral == "Rare earths") {
-      sliderInput("min_grade", "Min Rare Earth Grade (ppm):", min = 0, max = 2500, value = 500, step = 100)
-    } else if (input$selected_mineral == "Manganese") {
-      sliderInput("min_grade", "Min Manganese Grade (wt%):", min = 0, max = 35, value = 15, step = 1)
-    } else if (input$selected_mineral == "Cobalt") {
-      sliderInput("min_grade", "Min Cobalt Grade (wt%):", min = 0, max = 1.5, value = 0.2, step = 0.05)
-    } else {
-      sliderInput("min_grade", paste("Min", input$selected_mineral, "Grade (wt%):"),
-                  min = 0, max = 2.5, value = 0.5, step = 0.1)
-    }
-  })
-  
-  # Base Leaflet Map
-  output$supply_map <- renderLeaflet({
-    stadia_url <- paste0(
-      "https://", "tiles.", "stadiamaps.com",
-      "/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png",
-      "?api_key=a00d8c1e-b615-40c4-ab84-9d2c56727ae6"
-    )
-    
-    leaflet(options = leafletOptions(worldCopyJump = TRUE, minZoom = 2)) %>%
-      addTiles(
-        urlTemplate = stadia_url,
-        options = tileOptions(noWrap = FALSE),
-        attribution = '&copy; Stadia Maps &copy; OpenMapTiles &copy; OpenStreetMap'
-      ) %>%
-      setView(lng = -155, lat = 20, zoom = 3)
-  })
-  
-  # Click-to-Navigate Observer
-  observeEvent(input$supply_map_marker_click, {
-    click_id <- input$supply_map_marker_click$id
-    if (is.null(click_id)) return()
-    
-    if (click_id == last_clicked()) {
-      if (startsWith(click_id, "PORT::")) {
-        updateRadioButtons(session, "mode", selected = "port")
-        updateSelectizeInput(session, "selected_port", selected = sub("^PORT::", "", click_id))
-      } else if (startsWith(click_id, "REF::")) {
-        updateRadioButtons(session, "mode", selected = "refinery")
-        updateSelectizeInput(session, "selected_refinery", selected = sub("^REF::", "", click_id))
-      }
-      last_clicked("")
-    } else {
-      last_clicked(click_id)
-    }
-  })
-  
-  # Main Map & Table Observer
-  observe({
-    proxy <- leafletProxy("supply_map") %>%
-      clearMarkers() %>%
-      clearShapes() %>%
-      clearControls()
-    
-    # --- MODE 1: PORT VIEW ---
-    if (input$mode == "port") {
-      p_idx <- which(wpi_global_sf$PORT_NAME == input$selected_port)[1]
-      port_row <- wpi_global_sf[p_idx, ]
-      p_coords <- st_coordinates(port_row)
-      
-      sea_dists <- true_sea_km[, p_idx]
-      in_range_idx <- which(sea_dists <= input$sea_range_km)
-      
-      ref_dists <- port_to_ref_all[p_idx, ]
-      near_ref_idx <- order(ref_dists)[1:5]
-      near_refs <- all_refineries_sf[near_ref_idx, ] %>%
-        mutate(dist_km = round(ref_dists[near_ref_idx], 1))
-      
-      proxy %>%
-        addCircleMarkers(
-          data = port_row, layerId = ~paste0("PORT::", PORT_NAME),
-          radius = 9, color = "#FFD700", fillOpacity = 1,
-          popup = paste0("<b>Port:</b> ", port_row$PORT_NAME, " (", port_row$COUNTRY, ")<br>", format_port_specs(port_row))
-        ) %>%
-        addCircleMarkers(
-          data = near_refs, layerId = ~paste0("REF::", Facility_Name),
-          radius = 7, color = "#00E676", fillOpacity = 0.9,
-          popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Commodity:</b> ", Commodity,
-                          "<br><b>Overland Dist:</b> ", dist_km, " km<br><i>(Click again to open Refinery View)</i>")
-        )
-      
-      if (length(in_range_idx) > 0) {
-        deps_in <- noaa_zoned[in_range_idx, ] %>% mutate(sea_km = round(sea_dists[in_range_idx], 1))
-        proxy %>%
-          addCircleMarkers(
-            data = deps_in, radius = 5, color = "#00E5FF", fillOpacity = 0.7, stroke = FALSE,
-            popup = ~paste0("<b>Ocean Distance:</b> ", sea_km, " km<br><b>Max Co:</b> ", round(max_Co, 2),
-                            "% | <b>Max Cu:</b> ", round(max_Cu, 2), "% | <b>Max Ni:</b> ", round(max_Ni, 2), "%")
-          ) %>%
-          setView(lng = p_coords[1], lat = p_coords[2], zoom = 3)
-        
-        current_table_data(
-          deps_in %>% st_drop_geometry() %>%
-            transmute(Port = port_row$PORT_NAME, Sea_Dist_km = sea_km, Samples = sample_count,
-                      Max_Co_pct = round(max_Co, 3), Max_Cu_pct = round(max_Cu, 3),
-                      Max_Ni_pct = round(max_Ni, 3), Max_Mn_pct = round(max_Mn, 2)) %>%
-            arrange(Sea_Dist_km)
-        )
-      }
-      
-      output$summary_box <- renderUI({
-        HTML(paste0(
-          "<h4>Port: ", port_row$PORT_NAME, " (", port_row$COUNTRY, ")</h4>",
-          format_port_specs(port_row), "<hr>",
-          "<b>Deposits within ", input$sea_range_km, " km:</b> ", length(in_range_idx), " zones<br>",
-          "<b>Closest Refinery:</b> ", near_refs$Facility_Name[1], " (", near_refs$Commodity[1], ") — <b>", near_refs$dist_km[1], " km</b>"
-        ))
-      })
-    }
-    
-    # --- MODE 2: MINERAL VIEW (With Grade Filtering!) ---
-    if (input$mode == "mineral") {
-      req(!is.null(input$min_grade))
-      grade_col <- switch(input$selected_mineral,
-                          "Cobalt" = "max_Co", "Copper" = "max_Cu", "Nickel" = "max_Ni",
-                          "Manganese" = "max_Mn", "Rare earths" = "max_REE")
-      
-      keep_idx <- which(!is.na(noaa_zoned[[grade_col]]) & noaa_zoned[[grade_col]] >= input$min_grade)
-      
-      if (length(keep_idx) == 0) {
-        output$summary_box <- renderUI({ HTML("<b>No deposit zones meet that minimum grade threshold. Try lowering the slider.</b>") })
-        current_table_data(data.frame(Message = "No deposits meet the selected minimum grade."))
-        return()
-      }
-      
-      sub_zones <- noaa_zoned[keep_idx, ]
-      sub_sea   <- true_sea_km[keep_idx, , drop = FALSE]
-      sub_dep_pts <- dep_pts[keep_idx, , drop = FALSE]
-      
-      land_vec <- land_dist_list[[input$selected_mineral]]
-      total_cost <- sweep(sub_sea, 2, land_vec * input$land_penalty, "+")
-      best_port_idx <- apply(total_cost, 1, which.min)
-      
-      win_counts <- sort(table(wpi_global_sf$PORT_NAME[best_port_idx]), decreasing = TRUE)
-      win_names  <- names(win_counts)
-      pal <- colorFactor(palette = c("#FF6E40", "#00E5FF", "#B388FF", "#69F0AE", "#FFD740"), domain = win_names)
-      
-      zones_colored <- sub_zones %>%
-        mutate(
-          Win_Port = wpi_global_sf$PORT_NAME[best_port_idx],
-          Sea_km   = round(sub_sea[cbind(seq_len(nrow(sub_sea)), best_port_idx)], 1),
-          Land_km  = round(land_vec[best_port_idx], 1),
-          Eff_Cost = round(total_cost[cbind(seq_len(nrow(sub_sea)), best_port_idx)], 1),
-          Grade_Val = round(.data[[grade_col]], 2)
-        )
-      
-      # Store clean rankings for the Table Tab
-      current_table_data(
-        zones_colored %>% st_drop_geometry() %>%
-          dplyr::select(Target_Metal_Grade = Grade_Val, Best_Port = Win_Port,
-                        Sea_Dist_km = Sea_km, Port_To_Refinery_km = Land_km, Effective_Cost_km = Eff_Cost) %>%
-          arrange(Effective_Cost_km)
-      )
-      
-      win_ports_sf <- wpi_global_sf %>%
-        filter(PORT_NAME %in% win_names) %>%
-        mutate(
-          Land_to_Ref_km = round(land_dist_list[[input$selected_mineral]][match(PORT_NAME, wpi_global_sf$PORT_NAME)], 1),
-          Specs_HTML = paste0("<b>Pier Depth Code:</b> ", CARGODEPTH, " | <b>100t+ Crane:</b> ", LIFT_100_,
-                              "<br><b>On-Dock Rail:</b> ", COMM_RAIL, " | <b>Dry Dock:</b> ", DRYDOCK)
-        )
-      
-      step_n <- max(1, floor(nrow(zones_colored) / 45))
-      sub_idx <- seq(1, nrow(zones_colored), by = step_n)
-      routes_list <- lapply(sub_idx, function(i) {
-        p_i <- best_port_idx[i]
-        sp_l <- shortestPath(tr_ocean, sub_dep_pts[i, ], port_pts[p_i, ], output = "SpatialLines")
-        st_as_sf(sp_l) %>% st_set_crs(4326) %>% mutate(Win_Port = wpi_global_sf$PORT_NAME[p_i])
-      })
-      routes_sf <- prep_leaflet_lines(do.call(rbind, routes_list))
-      rel_refs  <- all_refineries_sf[grep(input$selected_mineral, all_refineries_sf$Commodity, ignore.case = TRUE), ]
-      
-      proxy %>%
-        addPolylines(data = routes_sf, color = ~pal(Win_Port), weight = 2, opacity = 0.5) %>%
-        addCircleMarkers(
-          data = zones_colored, radius = 4.5, color = ~pal(Win_Port), fillOpacity = 0.85, stroke = FALSE,
-          popup = ~paste0("<b>Best Port:</b> ", Win_Port, "<br><b>", input$selected_mineral, " Grade:</b> ", Grade_Val,
-                          "<br><b>Sea Dist:</b> ", Sea_km, " km | <b>Overland:</b> ", Land_km, " km")
-        ) %>%
-        addCircleMarkers(
-          data = win_ports_sf, layerId = ~paste0("PORT::", PORT_NAME),
-          radius = 9, color = "#FFD700", fillColor = ~pal(PORT_NAME), fillOpacity = 1,
-          popup = ~paste0("<b>Winning Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><b>Dist to ",
-                          input$selected_mineral, " Refinery:</b> ", Land_to_Ref_km, " km<br>", Specs_HTML,
-                          "<br><i>(Click again to open Port View)</i>")
-        ) %>%
-        addCircleMarkers(
-          data = rel_refs, layerId = ~paste0("REF::", Facility_Name),
-          radius = 6, color = "#FFFFFF", fillColor = "#00E676", fillOpacity = 0.9,
-          popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Country:</b> ", Country, "<br><i>(Click again to open Refinery View)</i>")
-        ) %>%
-        addLegend("bottomright", pal = pal, values = win_names, title = paste("Best Port for", input$selected_mineral))
-      
-      output$summary_box <- renderUI({
-        HTML(paste0("<h4>Top Ports for ", input$selected_mineral, " (", nrow(zones_colored), " zones)</h4>",
-                    paste0("<b>", names(win_counts), ":</b> ", as.numeric(win_counts), " zones", collapse = "<br>")))
-      })
-    }
-    
-    # --- MODE 3: REFINERY VIEW ---
-    if (input$mode == "refinery") {
-      r_idx <- which(all_refineries_sf$Facility_Name == input$selected_refinery)[1]
-      ref_row <- all_refineries_sf[r_idx, ]
-      r_coords <- st_coordinates(ref_row)
-      
-      dists_to_ports <- port_to_ref_all[, r_idx]
-      top_p_idx <- order(dists_to_ports)[1:input$top_n_ports]
-      
-      feeder_ports <- wpi_global_sf[top_p_idx, ] %>%
-        mutate(
-          Overland_km = round(dists_to_ports[top_p_idx], 1),
-          Specs_HTML = paste0("<b>Pier Depth Code:</b> ", CARGODEPTH, " | <b>100t+ Crane:</b> ", LIFT_100_,
-                              "<br><b>On-Dock Rail:</b> ", COMM_RAIL, " | <b>Dry Dock:</b> ", DRYDOCK)
-        )
-      
-      current_table_data(
-        feeder_ports %>% st_drop_geometry() %>%
-          dplyr::select(Feeder_Port = PORT_NAME, Country = COUNTRY, Overland_Dist_km = Overland_km,
-                        Pier_Depth = CARGODEPTH, Crane_100t = LIFT_100_, On_Dock_Rail = COMM_RAIL, Dry_Dock = DRYDOCK)
-      )
-      
-      conn_lines <- lapply(seq_len(nrow(feeder_ports)), function(k) {
-        pts <- rbind(st_coordinates(feeder_ports[k, ]), r_coords)
-        st_sf(geometry = st_sfc(st_linestring(pts), crs = 4326))
-      })
-      conn_sf <- do.call(rbind, conn_lines)
-      
-      proxy %>%
-        addPolylines(data = conn_sf, color = "#00E676", weight = 2.5, dashArray = "5,5") %>%
-        addCircleMarkers(
-          data = ref_row, layerId = ~paste0("REF::", Facility_Name),
-          radius = 10, color = "#FF1744", fillOpacity = 1,
-          popup = paste0("<b>Refinery:</b> ", ref_row$Facility_Name, "<br><b>Metal:</b> ", ref_row$Commodity)
-        ) %>%
-        addCircleMarkers(
-          data = feeder_ports, layerId = ~paste0("PORT::", PORT_NAME),
-          radius = 8, color = "#FFD700", fillOpacity = 0.9,
-          popup = ~paste0("<b>Feeder Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><b>Dist to Refinery:</b> ",
-                          Overland_km, " km<br>", Specs_HTML, "<br><i>(Click again to open Port View)</i>")
-        ) %>%
-        setView(lng = r_coords[1], lat = r_coords[2], zoom = 5)
-      
-      output$summary_box <- renderUI({
-        port_list <- paste0(seq_len(nrow(feeder_ports)), ". ", feeder_ports$PORT_NAME, " (", feeder_ports$Overland_km, " km)", collapse = "<br>")
-        HTML(paste0("<h4>Refinery: ", ref_row$Facility_Name, "</h4><b>Target Metal:</b> ", ref_row$Commodity, "<br><br><b>Closest Deep-Water Ports:</b><br>", port_list))
-      })
-    }
-  })
-  
-  # Render Data Table & CSV Export Handler
-  output$results_table <- renderTable({ current_table_data() })
-  
-  output$download_csv <- downloadHandler(
-    filename = function() { paste0("deep_sea_supply_chain_", input$mode, "_", Sys.Date(), ".csv") },
-    content  = function(file) { write.csv(current_table_data(), file, row.names = FALSE) }
-  )
-}
-
-shinyApp(ui = ui, server = server)
+# # --- PRE-COMPUTE LAND DISTANCES FOR ALL 5 MINERALS ---
+# port_to_ref_all <- matrix(as.numeric(st_distance(wpi_global_sf, all_refineries_sf)) / 1000,
+#                           nrow = nrow(wpi_global_sf), ncol = nrow(all_refineries_sf))
+# 
+# get_min_ref_dist <- function(pattern) {
+#   idx <- grep(pattern, all_refineries_sf$Commodity, ignore.case = TRUE)
+#   apply(port_to_ref_all[, idx, drop = FALSE], 1, min)
+# }
+# 
+# land_dist_list <- list(
+#   "Cobalt"      = get_min_ref_dist("Cobalt"),
+#   "Copper"      = get_min_ref_dist("Copper"),
+#   "Nickel"      = get_min_ref_dist("Nickel"),
+#   "Manganese"   = get_min_ref_dist("Manganese"),
+#   "Rare earths" = get_min_ref_dist("Rare earths|Scandium")
+# )
+# 
+# prep_leaflet_lines <- function(sf_lines) {
+#   st_wrap_dateline(sf_lines, options = c("WRAPDATELINE=YES", "DATELINEOFFSET=180"))
+# }
+# 
+# # Helper to format clean HTML port capability details for popups & summary boxes
+# format_port_specs <- function(p_row) {
+#   paste0(
+#     "<b>Pier Depth Code:</b> ", ifelse(is.na(p_row$CARGODEPTH), "N/A", p_row$CARGODEPTH),
+#     " | <b>100t+ Crane:</b> ", ifelse(is.na(p_row$LIFT_100_), "N", p_row$LIFT_100_),
+#     "<br><b>On-Dock Rail:</b> ", ifelse(is.na(p_row$COMM_RAIL), "N", p_row$COMM_RAIL),
+#     " | <b>Dry Dock:</b> ", ifelse(is.na(p_row$DRYDOCK), "N/A", p_row$DRYDOCK)
+#   )
+# }
+# 
+# # --- USER INTERFACE ---
+# ui <- fluidPage(
+#   titlePanel("Deep-Sea Mining Supply Chain Explorer: Deposits, Ports & Refineries"),
+#   sidebarLayout(
+#     sidebarPanel(
+#       width = 3,
+#       radioButtons(
+#         "mode", "Choose Exploration Mode:",
+#         choices = c(
+#           "1. Select a Port (Range & Reach)"       = "port",
+#           "2. Select a Mineral (Optimal Ports)"    = "mineral",
+#           "3. Select a Refinery (Feeder Ports)"    = "refinery"
+#         )
+#       ),
+#       helpText("Tip: Click any port or refinery on the map to view its specs—click it again to jump to its network view."),
+#       hr(),
+#       
+#       # Mode 1 Controls
+#       conditionalPanel(
+#         condition = "input.mode == 'port'",
+#         selectizeInput("selected_port", "Choose a Deep-Water Port:",
+#                        choices = sort(unique(wpi_global_sf$PORT_NAME)), selected = "STOCKTON"),
+#         sliderInput("sea_range_km", "Max Ocean Transit Range (km):",
+#                     min = 500, max = 8000, value = 4000, step = 250)
+#       ),
+#       
+#       # Mode 2 Controls (Includes Minimum Metal Grade Slider!)
+#       conditionalPanel(
+#         condition = "input.mode == 'mineral'",
+#         selectInput("selected_mineral", "Choose Target Mineral:",
+#                     choices = names(land_dist_list), selected = "Cobalt"),
+#         uiOutput("grade_slider_ui"),
+#         sliderInput("land_penalty", "Overland vs. Sea Cost Multiplier:",
+#                     min = 1, max = 10, value = 6, step = 1)
+#       ),
+#       
+#       # Mode 3 Controls
+#       conditionalPanel(
+#         condition = "input.mode == 'refinery'",
+#         selectizeInput("selected_refinery", "Choose Processing Facility:",
+#                        choices = sort(unique(all_refineries_sf$Facility_Name)), selected = "Cosmo Chemical, Ltd."),
+#         sliderInput("top_n_ports", "Number of Nearest Ports to Highlight:",
+#                     min = 1, max = 10, value = 5, step = 1)
+#       ),
+#       
+#       hr(),
+#       uiOutput("summary_box")
+#     ),
+#     
+#     mainPanel(
+#       width = 9,
+#       tabsetPanel(
+#         id = "main_tabs",
+#         tabPanel(
+#           "Interactive Map",
+#           br(),
+#           leafletOutput("supply_map", height = "740px")
+#         ),
+#         tabPanel(
+#           "Supply Chain Data Table",
+#           br(),
+#           downloadButton("download_csv", "Download Current Results (.CSV)"),
+#           br(), br(),
+#           tableOutput("results_table")
+#         )
+#       )
+#     )
+#   )
+# )
+# # --- SERVER LOGIC ---
+# server <- function(input, output, session) {
+#   
+#   last_clicked <- reactiveVal("")
+#   current_table_data <- reactiveVal(data.frame())
+#   
+#   # Dynamic Grade Slider tailored to the chosen metal's units (% vs ppm)
+#   output$grade_slider_ui <- renderUI({
+#     req(input$selected_mineral)
+#     if (input$selected_mineral == "Rare earths") {
+#       sliderInput("min_grade", "Min Rare Earth Grade (ppm):", min = 0, max = 2500, value = 500, step = 100)
+#     } else if (input$selected_mineral == "Manganese") {
+#       sliderInput("min_grade", "Min Manganese Grade (wt%):", min = 0, max = 35, value = 15, step = 1)
+#     } else if (input$selected_mineral == "Cobalt") {
+#       sliderInput("min_grade", "Min Cobalt Grade (wt%):", min = 0, max = 1.5, value = 0.2, step = 0.05)
+#     } else {
+#       sliderInput("min_grade", paste("Min", input$selected_mineral, "Grade (wt%):"),
+#                   min = 0, max = 2.5, value = 0.5, step = 0.1)
+#     }
+#   })
+#   
+#   # Base Leaflet Map
+#   output$supply_map <- renderLeaflet({
+#     stadia_url <- paste0(
+#       "https://", "tiles.", "stadiamaps.com",
+#       "/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png",
+#       "?api_key=a00d8c1e-b615-40c4-ab84-9d2c56727ae6"
+#     )
+#     
+#     leaflet(options = leafletOptions(worldCopyJump = TRUE, minZoom = 2)) %>%
+#       addTiles(
+#         urlTemplate = stadia_url,
+#         options = tileOptions(noWrap = FALSE),
+#         attribution = '&copy; Stadia Maps &copy; OpenMapTiles &copy; OpenStreetMap'
+#       ) %>%
+#       setView(lng = -155, lat = 20, zoom = 3)
+#   })
+#   
+#   # Click-to-Navigate Observer (works for both active and muted background markers!)
+#   observeEvent(input$supply_map_marker_click, {
+#     click_id <- input$supply_map_marker_click$id
+#     if (is.null(click_id)) return()
+#     
+#     if (click_id == last_clicked()) {
+#       if (startsWith(click_id, "PORT::")) {
+#         updateRadioButtons(session, "mode", selected = "port")
+#         updateSelectizeInput(session, "selected_port", selected = sub("^PORT::", "", click_id))
+#       } else if (startsWith(click_id, "REF::")) {
+#         updateRadioButtons(session, "mode", selected = "refinery")
+#         updateSelectizeInput(session, "selected_refinery", selected = sub("^REF::", "", click_id))
+#       }
+#       last_clicked("")
+#     } else {
+#       last_clicked(click_id)
+#     }
+#   })
+#   
+#   # Main Map & Table Observer
+#   observe({
+#     proxy <- leafletProxy("supply_map") %>%
+#       clearMarkers() %>%
+#       clearShapes() %>%
+#       clearControls()
+#     
+#     # --- MODE 1: PORT VIEW (With Muted Background Ports & Refineries) ---
+#     if (input$mode == "port") {
+#       p_idx <- which(wpi_global_sf$PORT_NAME == input$selected_port)[1]
+#       port_row <- wpi_global_sf[p_idx, ]
+#       p_coords <- st_coordinates(port_row)
+#       
+#       sea_dists <- true_sea_km[, p_idx]
+#       in_range_idx <- which(sea_dists <= input$sea_range_km)
+#       
+#       ref_dists <- port_to_ref_all[p_idx, ]
+#       near_ref_idx <- order(ref_dists)[1:5]
+#       near_refs <- all_refineries_sf[near_ref_idx, ] %>%
+#         mutate(dist_km = round(ref_dists[near_ref_idx], 1))
+#       
+#       # Muted background layers (all other ports and refineries)
+#       other_ports <- wpi_global_sf[-p_idx, ]
+#       other_refs  <- all_refineries_sf[-near_ref_idx, ]
+#       
+#       proxy %>%
+#         # 1. Dull background ports (clickable!)
+#         addCircleMarkers(
+#           data = other_ports, layerId = ~paste0("PORT::", PORT_NAME),
+#           radius = 3.5, color = "#B08D57", fillOpacity = 0.35, stroke = FALSE,
+#           popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br>",
+#                           "<b>Pier Depth:</b> ", CARGODEPTH, " | <b>Rail:</b> ", COMM_RAIL,
+#                           "<br><i>(Click again to switch to this Port)</i>")
+#         ) %>%
+#         # 2. Dull background refineries (clickable!)
+#         addCircleMarkers(
+#           data = other_refs, layerId = ~paste0("REF::", Facility_Name),
+#           radius = 3.5, color = "#4E8A6E", fillOpacity = 0.35, stroke = FALSE,
+#           popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Commodity:</b> ", Commodity,
+#                           "<br><i>(Click again to open Refinery View)</i>")
+#         ) %>%
+#         # 3. Highlighted Selected Port
+#         addCircleMarkers(
+#           data = port_row, layerId = ~paste0("PORT::", PORT_NAME),
+#           radius = 9, color = "#FFD700", fillOpacity = 1,
+#           popup = paste0("<b>Selected Port:</b> ", port_row$PORT_NAME, " (", port_row$COUNTRY, ")<br>", format_port_specs(port_row))
+#         ) %>%
+#         # 4. Highlighted 5 Nearest Refineries
+#         addCircleMarkers(
+#           data = near_refs, layerId = ~paste0("REF::", Facility_Name),
+#           radius = 7, color = "#00E676", fillOpacity = 0.9,
+#           popup = ~paste0("<b>Nearby Refinery:</b> ", Facility_Name, "<br><b>Commodity:</b> ", Commodity,
+#                           "<br><b>Overland Dist:</b> ", dist_km, " km<br><i>(Click again to open Refinery View)</i>")
+#         )
+#       
+#       if (length(in_range_idx) > 0) {
+#         deps_in <- noaa_zoned[in_range_idx, ] %>% mutate(sea_km = round(sea_dists[in_range_idx], 1))
+#         proxy %>%
+#           addCircleMarkers(
+#             data = deps_in, radius = 5, color = "#00E5FF", fillOpacity = 0.75, stroke = FALSE,
+#             popup = ~paste0("<b>Ocean Distance:</b> ", sea_km, " km<br><b>Max Co:</b> ", round(max_Co, 2),
+#                             "% | <b>Max Cu:</b> ", round(max_Cu, 2), "% | <b>Max Ni:</b> ", round(max_Ni, 2), "%")
+#           )
+#         
+#         current_table_data(
+#           deps_in %>% st_drop_geometry() %>%
+#             transmute(Port = port_row$PORT_NAME, Sea_Dist_km = sea_km, Samples = sample_count,
+#                       Max_Co_pct = round(max_Co, 3), Max_Cu_pct = round(max_Cu, 3),
+#                       Max_Ni_pct = round(max_Ni, 3), Max_Mn_pct = round(max_Mn, 2)) %>%
+#             arrange(Sea_Dist_km)
+#         )
+#       }
+#       
+#       # Center view on the selected port
+#       proxy %>% setView(lng = p_coords[1], lat = p_coords[2], zoom = 3)
+#       
+#       output$summary_box <- renderUI({
+#         HTML(paste0(
+#           "<h4>Port: ", port_row$PORT_NAME, " (", port_row$COUNTRY, ")</h4>",
+#           format_port_specs(port_row), "<hr>",
+#           "<b>Deposits within ", input$sea_range_km, " km:</b> ", length(in_range_idx), " zones<br>",
+#           "<b>Closest Refinery:</b> ", near_refs$Facility_Name[1], " (", near_refs$Commodity[1], ") — <b>", near_refs$dist_km[1], " km</b>"
+#         ))
+#       })
+#     }
+#     # --- MODE 2: MINERAL VIEW (With Grade Filtering & Muted Non-Winning Ports) ---
+#     if (input$mode == "mineral") {
+#       req(!is.null(input$min_grade))
+#       grade_col <- switch(input$selected_mineral,
+#                           "Cobalt" = "max_Co", "Copper" = "max_Cu", "Nickel" = "max_Ni",
+#                           "Manganese" = "max_Mn", "Rare earths" = "max_REE")
+#       
+#       keep_idx <- which(!is.na(noaa_zoned[[grade_col]]) & noaa_zoned[[grade_col]] >= input$min_grade)
+#       
+#       if (length(keep_idx) == 0) {
+#         output$summary_box <- renderUI({ HTML("<b>No deposit zones meet that minimum grade threshold. Try lowering the slider.</b>") })
+#         current_table_data(data.frame(Message = "No deposits meet the selected minimum grade."))
+#         return()
+#       }
+#       
+#       sub_zones   <- noaa_zoned[keep_idx, ]
+#       sub_sea     <- true_sea_km[keep_idx, , drop = FALSE]
+#       sub_dep_pts <- dep_pts[keep_idx, , drop = FALSE]
+#       
+#       land_vec      <- land_dist_list[[input$selected_mineral]]
+#       total_cost    <- sweep(sub_sea, 2, land_vec * input$land_penalty, "+")
+#       best_port_idx <- apply(total_cost, 1, which.min)
+#       
+#       win_counts <- sort(table(wpi_global_sf$PORT_NAME[best_port_idx]), decreasing = TRUE)
+#       win_names  <- names(win_counts)
+#       pal <- colorFactor(palette = c("#FF6E40", "#00E5FF", "#B388FF", "#69F0AE", "#FFD740"), domain = win_names)
+#       
+#       zones_colored <- sub_zones %>%
+#         mutate(
+#           Win_Port  = wpi_global_sf$PORT_NAME[best_port_idx],
+#           Sea_km    = round(sub_sea[cbind(seq_len(nrow(sub_sea)), best_port_idx)], 1),
+#           Land_km   = round(land_vec[best_port_idx], 1),
+#           Eff_Cost  = round(total_cost[cbind(seq_len(nrow(sub_sea)), best_port_idx)], 1),
+#           Grade_Val = round(.data[[grade_col]], 2)
+#         )
+#       
+#       current_table_data(
+#         zones_colored %>% st_drop_geometry() %>%
+#           dplyr::select(Target_Metal_Grade = Grade_Val, Best_Port = Win_Port,
+#                         Sea_Dist_km = Sea_km, Port_To_Refinery_km = Land_km, Effective_Cost_km = Eff_Cost) %>%
+#           arrange(Effective_Cost_km)
+#       )
+#       
+#       win_ports_sf <- wpi_global_sf %>%
+#         filter(PORT_NAME %in% win_names) %>%
+#         mutate(
+#           Land_to_Ref_km = round(land_dist_list[[input$selected_mineral]][match(PORT_NAME, wpi_global_sf$PORT_NAME)], 1),
+#           Specs_HTML = paste0("<b>Pier Depth Code:</b> ", CARGODEPTH, " | <b>100t+ Crane:</b> ", LIFT_100_,
+#                               "<br><b>On-Dock Rail:</b> ", COMM_RAIL, " | <b>Dry Dock:</b> ", DRYDOCK)
+#         )
+#       
+#       other_ports_min <- wpi_global_sf %>% filter(!(PORT_NAME %in% win_names))
+#       
+#       step_n <- max(1, floor(nrow(zones_colored) / 45))
+#       sub_idx <- seq(1, nrow(zones_colored), by = step_n)
+#       routes_list <- lapply(sub_idx, function(i) {
+#         p_i <- best_port_idx[i]
+#         sp_l <- shortestPath(tr_ocean, sub_dep_pts[i, ], port_pts[p_i, ], output = "SpatialLines")
+#         st_as_sf(sp_l) %>% st_set_crs(4326) %>% mutate(Win_Port = wpi_global_sf$PORT_NAME[p_i])
+#       })
+#       routes_sf <- prep_leaflet_lines(do.call(rbind, routes_list))
+#       rel_refs  <- all_refineries_sf[grep(input$selected_mineral, all_refineries_sf$Commodity, ignore.case = TRUE), ]
+#       
+#       proxy %>%
+#         addCircleMarkers(
+#           data = other_ports_min, layerId = ~paste0("PORT::", PORT_NAME),
+#           radius = 3, color = "#B08D57", fillOpacity = 0.25, stroke = FALSE,
+#           popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><i>(Click again to open Port View)</i>")
+#         ) %>%
+#         addPolylines(data = routes_sf, color = ~pal(Win_Port), weight = 2, opacity = 0.5) %>%
+#         addCircleMarkers(
+#           data = zones_colored, radius = 4.5, color = ~pal(Win_Port), fillOpacity = 0.85, stroke = FALSE,
+#           popup = ~paste0("<b>Best Port:</b> ", Win_Port, "<br><b>", input$selected_mineral, " Grade:</b> ", Grade_Val,
+#                           "<br><b>Sea Dist:</b> ", Sea_km, " km | <b>Overland:</b> ", Land_km, " km")
+#         ) %>%
+#         addCircleMarkers(
+#           data = win_ports_sf, layerId = ~paste0("PORT::", PORT_NAME),
+#           radius = 9, color = "#FFD700", fillColor = ~pal(PORT_NAME), fillOpacity = 1,
+#           popup = ~paste0("<b>Winning Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><b>Dist to ",
+#                           input$selected_mineral, " Refinery:</b> ", Land_to_Ref_km, " km<br>", Specs_HTML,
+#                           "<br><i>(Click again to open Port View)</i>")
+#         ) %>%
+#         addCircleMarkers(
+#           data = rel_refs, layerId = ~paste0("REF::", Facility_Name),
+#           radius = 6, color = "#FFFFFF", fillColor = "#00E676", fillOpacity = 0.9,
+#           popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Country:</b> ", Country, "<br><i>(Click again to open Refinery View)</i>")
+#         ) %>%
+#         addLegend("bottomright", pal = pal, values = win_names, title = paste("Best Port for", input$selected_mineral))
+#       
+#       output$summary_box <- renderUI({
+#         HTML(paste0("<h4>Top Ports for ", input$selected_mineral, " (", nrow(zones_colored), " zones)</h4>",
+#                     paste0("<b>", names(win_counts), ":</b> ", as.numeric(win_counts), " zones", collapse = "<br>")))
+#       })
+#     }
+#     
+#     # --- MODE 3: REFINERY VIEW (With Muted Background Refineries & Ports) ---
+#     if (input$mode == "refinery") {
+#       r_idx <- which(all_refineries_sf$Facility_Name == input$selected_refinery)[1]
+#       ref_row <- all_refineries_sf[r_idx, ]
+#       r_coords <- st_coordinates(ref_row)
+#       
+#       dists_to_ports <- port_to_ref_all[, r_idx]
+#       top_p_idx <- order(dists_to_ports)[1:input$top_n_ports]
+#       
+#       feeder_ports <- wpi_global_sf[top_p_idx, ] %>%
+#         mutate(
+#           Overland_km = round(dists_to_ports[top_p_idx], 1),
+#           Specs_HTML = paste0("<b>Pier Depth Code:</b> ", CARGODEPTH, " | <b>100t+ Crane:</b> ", LIFT_100_,
+#                               "<br><b>On-Dock Rail:</b> ", COMM_RAIL, " | <b>Dry Dock:</b> ", DRYDOCK)
+#         )
+#       
+#       other_refs_v3  <- all_refineries_sf[-r_idx, ]
+#       other_ports_v3 <- wpi_global_sf[-top_p_idx, ]
+#       
+#       current_table_data(
+#         feeder_ports %>% st_drop_geometry() %>%
+#           dplyr::select(Feeder_Port = PORT_NAME, Country = COUNTRY, Overland_Dist_km = Overland_km,
+#                         Pier_Depth = CARGODEPTH, Crane_100t = LIFT_100_, On_Dock_Rail = COMM_RAIL, Dry_Dock = DRYDOCK)
+#       )
+#       
+#       conn_lines <- lapply(seq_len(nrow(feeder_ports)), function(k) {
+#         pts <- rbind(st_coordinates(feeder_ports[k, ]), r_coords)
+#         st_sf(geometry = st_sfc(st_linestring(pts), crs = 4326))
+#       })
+#       conn_sf <- do.call(rbind, conn_lines)
+#       
+#       proxy %>%
+#         # 1. Dull background ports (clickable!)
+#         addCircleMarkers(
+#           data = other_ports_v3, layerId = ~paste0("PORT::", PORT_NAME),
+#           radius = 3.5, color = "#B08D57", fillOpacity = 0.3, stroke = FALSE,
+#           popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><i>(Click again to open Port View)</i>")
+#         ) %>%
+#         # 2. Dull background refineries (clickable!)
+#         addCircleMarkers(
+#           data = other_refs_v3, layerId = ~paste0("REF::", Facility_Name),
+#           radius = 4.5, color = "#4E8A6E", fillOpacity = 0.45, stroke = FALSE,
+#           popup = ~paste0("<b>Refinery:</b> ", Facility_Name, "<br><b>Metal:</b> ", Commodity,
+#                           "<br><i>(Click again to switch to this Refinery)</i>")
+#         ) %>%
+#         # 3. Connecting lines & highlighted feeder ports
+#         addPolylines(data = conn_sf, color = "#00E676", weight = 2.5, dashArray = "5,5") %>%
+#         addCircleMarkers(
+#           data = feeder_ports, layerId = ~paste0("PORT::", PORT_NAME),
+#           radius = 8, color = "#FFD700", fillOpacity = 0.9,
+#           popup = ~paste0("<b>Feeder Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><b>Dist to Refinery:</b> ",
+#                           Overland_km, " km<br>", Specs_HTML, "<br><i>(Click again to open Port View)</i>")
+#         ) %>%
+#         # 4. Highlighted selected refinery
+#         addCircleMarkers(
+#           data = ref_row, layerId = ~paste0("REF::", Facility_Name),
+#           radius = 10, color = "#FF1744", fillOpacity = 1,
+#           popup = paste0("<b>Selected Refinery:</b> ", ref_row$Facility_Name, "<br><b>Metal:</b> ", ref_row$Commodity)
+#         ) %>%
+#         setView(lng = r_coords[1], lat = r_coords[2], zoom = 5)
+#       
+#       output$summary_box <- renderUI({
+#         port_list <- paste0(seq_len(nrow(feeder_ports)), ". ", feeder_ports$PORT_NAME, " (", feeder_ports$Overland_km, " km)", collapse = "<br>")
+#         HTML(paste0("<h4>Refinery: ", ref_row$Facility_Name, "</h4><b>Target Metal:</b> ", ref_row$Commodity, "<br><br><b>Closest Deep-Water Ports:</b><br>", port_list))
+#       })
+#     }
+#   })
+#   
+#   # Render Data Table & CSV Export Handler
+#   output$results_table <- renderTable({ current_table_data() })
+#   
+#   output$download_csv <- downloadHandler(
+#     filename = function() { paste0("deep_sea_supply_chain_", input$mode, "_", Sys.Date(), ".csv") },
+#     content  = function(file) { write.csv(current_table_data(), file, row.names = FALSE) }
+#   )
+# }
+# 
+# shinyApp(ui = ui, server = server)
 
 ```
 
@@ -1516,5 +1608,114 @@ processed_data <- list(
 
 # Save it into your project folder
 saveRDS(processed_data, "C:/Users/dsira/Desktop/DS422-Geocomputation/Data/processed_supply_chain.rds")
+
+```
+
+Conclusion, the map works, it tells you the closes port with viable refiners for a select set of mineral with the ability to select ports, refiners, or minerals, and navigate though drop down menus or via the map, next steps are to add more refiners (currently only U.S. and globe cobalt), possible upgrade includes adding info about a ship for better analyses
+
+```{r}
+#| label: interactive-supply-chain-map
+#| echo: false
+#| message: false
+#| warning: false
+
+# 1. Load your pre-saved processed data (use a relative path for your DS422 repo!)
+dat <- readRDS("Data/processed_supply_chain.rds")
+
+noaa_zoned        <- dat$noaa_zoned
+wpi_global_sf     <- dat$wpi_global_sf
+all_refineries_sf <- dat$all_refineries_sf
+true_sea_km       <- dat$true_sea_km
+dep_pts           <- dat$dep_pts
+port_pts          <- dat$port_pts
+tr_ocean          <- dat$tr_ocean
+
+# 2. Pre-compute Cobalt & Copper supply chains (Land Penalty = 6x)
+port_to_ref_all <- matrix(as.numeric(st_distance(wpi_global_sf, all_refineries_sf)) / 1000,
+                          nrow = nrow(wpi_global_sf), ncol = nrow(all_refineries_sf))
+
+get_min_ref <- function(pat) {
+  idx <- grep(pat, all_refineries_sf$Commodity, ignore.case = TRUE)
+  apply(port_to_ref_all[, idx, drop = FALSE], 1, min)
+}
+
+build_commodity_layers <- function(metal_name, land_vec, step_by = 5) {
+  total_cost <- sweep(true_sea_km, 2, land_vec * 6, "+")
+  best_idx   <- apply(total_cost, 1, which.min)
+  
+  zones_sf <- noaa_zoned %>%
+    mutate(
+      Win_Port = wpi_global_sf$PORT_NAME[best_idx],
+      Sea_km   = round(true_sea_km[cbind(seq_len(nrow(true_sea_km)), best_idx)], 1),
+      Land_km  = round(land_vec[best_idx], 1),
+      Eff_km   = round(total_cost[cbind(seq_len(nrow(true_sea_km)), best_idx)], 1)
+    )
+  
+  sub_i <- seq(1, nrow(zones_sf), by = step_by)
+  r_list <- lapply(sub_i, function(i) {
+    p_i <- best_idx[i]
+    sp_l <- shortestPath(tr_ocean, dep_pts[i, ], port_pts[p_i, ], output = "SpatialLines")
+    st_as_sf(sp_l) %>% st_set_crs(4326) %>% mutate(Win_Port = wpi_global_sf$PORT_NAME[p_i])
+  })
+  routes_sf <- st_wrap_dateline(do.call(rbind, r_list), options = c("WRAPDATELINE=YES", "DATELINEOFFSET=180"))
+  
+  list(zones = zones_sf, routes = routes_sf)
+}
+
+co_layers <- build_commodity_layers("Cobalt", get_min_ref("Cobalt"))
+cu_layers <- build_commodity_layers("Copper", get_min_ref("Copper"))
+
+# 3. Color palettes
+pal_co <- colorFactor(c("#FF6E40", "#00E5FF", "#B388FF"), domain = unique(co_layers$zones$Win_Port))
+pal_cu <- colorFactor(c("#FF6E40", "#69F0AE", "#FFD740"), domain = unique(cu_layers$zones$Win_Port))
+
+stadia_url <- paste0(
+  "https://", "tiles.", "stadiamaps.com",
+  "/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png",
+  "?api_key=a00d8c1e-b615-40c4-ab84-9d2c56727ae6"
+)
+
+# 4. Build standalone HTML Leaflet map with toggleable groups
+leaflet(width = "100%", height = "650px", options = leafletOptions(worldCopyJump = TRUE, minZoom = 2)) %>%
+  addTiles(urlTemplate = stadia_url, attribution = '&copy; Stadia Maps &copy; OpenStreetMap') %>%
+  setView(lng = -155, lat = 20, zoom = 3) %>%
+  
+  # Group 1: Cobalt Supply Chain (Visible by default)
+  addPolylines(data = co_layers$routes, color = ~pal_co(Win_Port), weight = 2, opacity = 0.55, group = "Cobalt Routes & Zones") %>%
+  addCircleMarkers(
+    data = co_layers$zones, radius = 4.5, color = ~pal_co(Win_Port), fillOpacity = 0.85, stroke = FALSE,
+    group = "Cobalt Routes & Zones",
+    popup = ~paste0("<b>Cobalt Best Port:</b> ", Win_Port, "<br><b>Sea Dist:</b> ", Sea_km, " km<br><b>Overland to Refinery:</b> ", Land_km, " km")
+  ) %>%
+  
+  # Group 2: Copper Supply Chain (Toggleable)
+  addPolylines(data = cu_layers$routes, color = ~pal_cu(Win_Port), weight = 2, opacity = 0.55, group = "Copper Routes & Zones") %>%
+  addCircleMarkers(
+    data = cu_layers$zones, radius = 4.5, color = ~pal_cu(Win_Port), fillOpacity = 0.85, stroke = FALSE,
+    group = "Copper Routes & Zones",
+    popup = ~paste0("<b>Copper Best Port:</b> ", Win_Port, "<br><b>Sea Dist:</b> ", Sea_km, " km<br><b>Overland to Refinery:</b> ", Land_km, " km")
+  ) %>%
+  
+  # Group 3: Deep-Water Ports
+  addCircleMarkers(
+    data = wpi_global_sf, radius = 4, color = "#B08D57", fillOpacity = 0.6, stroke = FALSE,
+    group = "Deep-Water Ports (884)",
+    popup = ~paste0("<b>Port:</b> ", PORT_NAME, " (", COUNTRY, ")<br><b>Pier Depth Code:</b> ", CARGODEPTH,
+                    " | <b>100t+ Crane:</b> ", LIFT_100_, "<br><b>On-Dock Rail:</b> ", COMM_RAIL, " | <b>Dry Dock:</b> ", DRYDOCK)
+  ) %>%
+  
+  # Group 4: Refineries & Smelters
+  addCircleMarkers(
+    data = all_refineries_sf, radius = 5.5, color = "#00E676", fillOpacity = 0.85, stroke = FALSE,
+    group = "Refineries & Smelters",
+    popup = ~paste0("<b>Facility:</b> ", Facility_Name, "<br><b>Commodity:</b> ", Commodity, "<br><b>Country:</b> ", Country)
+  ) %>%
+  
+  # Layer Toggle Control (allows switching between Cobalt and Copper live in the knitted HTML!)
+  addLayersControl(
+    baseGroups = c("Cobalt Routes & Zones", "Copper Routes & Zones"),
+    overlayGroups = c("Deep-Water Ports (884)", "Refineries & Smelters"),
+    options = layersControlOptions(collapsed = FALSE)
+  )
 
 ```
